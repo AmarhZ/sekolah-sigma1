@@ -1,0 +1,16 @@
+export const DDL = [
+  `CREATE TABLE IF NOT EXISTS users(id uuid PRIMARY KEY, name text NOT NULL, username text NOT NULL UNIQUE, hash text NOT NULL, role text NOT NULL CHECK (role IN ('admin','guru','siswa')))`,
+  `CREATE TABLE IF NOT EXISTS kelas(id uuid PRIMARY KEY, name text NOT NULL, subject text NOT NULL DEFAULT '', teacher_id uuid REFERENCES users(id) ON DELETE SET NULL)`,
+  `CREATE TABLE IF NOT EXISTS kelas_siswa(kelas_id uuid NOT NULL REFERENCES kelas(id) ON DELETE CASCADE, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(kelas_id, user_id))`,
+  `CREATE TABLE IF NOT EXISTS berkas(id uuid PRIMARY KEY, name text NOT NULL, data bytea NOT NULL, at text NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS materi(id uuid PRIMARY KEY, kelas_id uuid NOT NULL REFERENCES kelas(id) ON DELETE CASCADE, title text NOT NULL, body text NOT NULL DEFAULT '', file_id uuid, file_name text, at text NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS tugas(id uuid PRIMARY KEY, kelas_id uuid NOT NULL REFERENCES kelas(id) ON DELETE CASCADE, title text NOT NULL, body text NOT NULL DEFAULT '', kind text NOT NULL, due text NOT NULL, file_id uuid, file_name text, at text NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS kumpul(id uuid PRIMARY KEY, tugas_id uuid NOT NULL REFERENCES tugas(id) ON DELETE CASCADE, student_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE, text text NOT NULL DEFAULT '', file_id uuid, file_name text, at text NOT NULL, score int, feedback text, UNIQUE(tugas_id, student_id))`,
+  `CREATE TABLE IF NOT EXISTS sesi(id uuid PRIMARY KEY, kelas_id uuid NOT NULL REFERENCES kelas(id) ON DELETE CASCADE, title text NOT NULL, date text NOT NULL, code text NOT NULL, open boolean NOT NULL DEFAULT true, at text NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS hadir(sesi_id uuid NOT NULL REFERENCES sesi(id) ON DELETE CASCADE, student_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE, status text NOT NULL CHECK (status IN ('Hadir','Izin','Sakit','Alpa')), via text NOT NULL, at text NOT NULL, PRIMARY KEY(sesi_id, student_id))`,
+  `CREATE TABLE IF NOT EXISTS berita(id uuid PRIMARY KEY, slug text NOT NULL UNIQUE, title text NOT NULL, tag text NOT NULL, excerpt text NOT NULL DEFAULT '', body text NOT NULL DEFAULT '', date text NOT NULL, published boolean NOT NULL DEFAULT true)`,
+  `CREATE INDEX IF NOT EXISTS hadir_student ON hadir(student_id)`,
+  `CREATE INDEX IF NOT EXISTS sesi_kelas_date ON sesi(kelas_id, date)`,
+  `CREATE INDEX IF NOT EXISTS sesi_code_open ON sesi(code) WHERE open`,
+  `CREATE INDEX IF NOT EXISTS kumpul_tugas ON kumpul(tugas_id)`,
+];
