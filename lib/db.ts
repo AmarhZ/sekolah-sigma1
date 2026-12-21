@@ -31,6 +31,8 @@ export function verifyPassword(pw: string, stored: string) {
 
 /* ---------- inisialisasi: buat tabel dan isi data contoh sekali saja ---------- */
 async function seed() {
+  if (process.env.NODE_ENV === "production" && !process.env.SEED_PASSWORD)
+    throw new Error("SEED_PASSWORD wajib diisi di production agar akun awal tidak memakai sandi bawaan");
   const pw = process.env.SEED_PASSWORD ?? "sigma1-demo";
   const mk = (name: string, username: string, role: Role) => ({ id: id(), name, username, role });
   const us = [mk("Administrator", "admin", "admin"), mk("Guru Contoh", "guru1", "guru"), mk("Siswa Contoh Satu", "siswa1", "siswa"), mk("Siswa Contoh Dua", "siswa2", "siswa")];
@@ -52,8 +54,16 @@ async function seed() {
     await q("INSERT INTO berita(id,slug,title,tag,excerpt,body,date,published) VALUES($1,$2,$3,$4,$5,$5,$6,true) ON CONFLICT (slug) DO NOTHING", [id(), `contoh-${i + 1}`, title, tag, ex, day]);
 }
 async function init() {
-  const [r] = await q<{ t: string | null }>("SELECT to_regclass('public.users')::text AS t");
+  const [r] = await q<{ t: string | null; s: number }>(
+    "SELECT to_regclass('public.users')::text AS t, (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'berkas' AND column_name = 'storage')::int AS s");
   if (!r?.t) for (const s of DDL) await q(s);
+  else if (!r.s) {
+    // migrasi dari versi lama: berkas boleh disimpan di penyimpanan objek
+    await q("ALTER TABLE berkas ALTER COLUMN data DROP NOT NULL");
+    await q("ALTER TABLE berkas ADD COLUMN IF NOT EXISTS storage text NOT NULL DEFAULT 'db'");
+    await q("ALTER TABLE berkas ADD COLUMN IF NOT EXISTS size int");
+    await q("UPDATE berkas SET size = octet_length(data) WHERE size IS NULL");
+  }
   const [c] = await q<{ n: number }>("SELECT count(*)::int AS n FROM users");
   if (!c.n) await seed();
 }

@@ -2,7 +2,7 @@ export const DDL = [
   `CREATE TABLE IF NOT EXISTS users(id uuid PRIMARY KEY, name text NOT NULL, username text NOT NULL UNIQUE, hash text NOT NULL, role text NOT NULL CHECK (role IN ('admin','guru','siswa')))`,
   `CREATE TABLE IF NOT EXISTS kelas(id uuid PRIMARY KEY, name text NOT NULL, subject text NOT NULL DEFAULT '', teacher_id uuid REFERENCES users(id) ON DELETE SET NULL)`,
   `CREATE TABLE IF NOT EXISTS kelas_siswa(kelas_id uuid NOT NULL REFERENCES kelas(id) ON DELETE CASCADE, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(kelas_id, user_id))`,
-  `CREATE TABLE IF NOT EXISTS berkas(id uuid PRIMARY KEY, name text NOT NULL, data bytea NOT NULL, at text NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS berkas(id uuid PRIMARY KEY, name text NOT NULL, data bytea, at text NOT NULL, storage text NOT NULL DEFAULT 'db', size int)`,
   `CREATE TABLE IF NOT EXISTS materi(id uuid PRIMARY KEY, kelas_id uuid NOT NULL REFERENCES kelas(id) ON DELETE CASCADE, title text NOT NULL, body text NOT NULL DEFAULT '', file_id uuid, file_name text, at text NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS tugas(id uuid PRIMARY KEY, kelas_id uuid NOT NULL REFERENCES kelas(id) ON DELETE CASCADE, title text NOT NULL, body text NOT NULL DEFAULT '', kind text NOT NULL, due text NOT NULL, file_id uuid, file_name text, at text NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS kumpul(id uuid PRIMARY KEY, tugas_id uuid NOT NULL REFERENCES tugas(id) ON DELETE CASCADE, student_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE, text text NOT NULL DEFAULT '', file_id uuid, file_name text, at text NOT NULL, score int, feedback text, UNIQUE(tugas_id, student_id))`,

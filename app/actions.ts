@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { STATUSES, Status, User, hashPassword, id, isUuid, sql, verifyPassword } from "@/lib/db";
 import { endSession, requireUser, startSession } from "@/lib/auth";
 import { slugify, today } from "@/lib/format";
+import { moveToObjectStorage, putFile, removeUnused } from "@/lib/storage";
 
 const s = (fd: FormData, k: string, max = 2000) => String(fd.get(k) ?? "").trim().slice(0, max);
 const uid = (fd: FormData, k: string) => { const v = s(fd, k, 40); if (!isUuid(v)) throw new Error("ID tidak valid"); return v; };
@@ -14,15 +15,10 @@ async function saveFile(f: FormDataEntryValue | null): Promise<{ file: string | 
   if (!(f instanceof File) || f.size === 0) return { file: null, fileName: null };
   if (f.size > MAX_FILE) throw new Error("Berkas maksimal 4 MB");
   const fid = id();
-  await sql("INSERT INTO berkas(id,name,data,at) VALUES($1,$2,decode($3,'base64'),$4)", [fid, f.name.slice(0, 120), Buffer.from(await f.arrayBuffer()).toString("base64"), new Date().toISOString()]);
+  await putFile(fid, f.name.slice(0, 120), Buffer.from(await f.arrayBuffer()));
   return { file: fid, fileName: f.name.slice(0, 120) };
 }
-/** Hapus berkas yang tidak dipakai lagi (yang baru diunggah, kurang dari 10 menit, dibiarkan). */
-async function gcFiles() {
-  await sql(`DELETE FROM berkas WHERE at < $1 AND id NOT IN (
-    SELECT file_id FROM materi WHERE file_id IS NOT NULL UNION SELECT file_id FROM tugas WHERE file_id IS NOT NULL UNION SELECT file_id FROM kumpul WHERE file_id IS NOT NULL)`,
-    [new Date(Date.now() - 6e5).toISOString()]);
-}
+const gcFiles = removeUnused;
 async function owned(u: User, kelasId: string) {
   const r = await sql("SELECT id FROM kelas WHERE id = $1 AND ($2::boolean OR teacher_id = $3)", [kelasId, u.role === "admin", u.id]);
   if (!r.length) throw new Error("Tidak berwenang");
@@ -206,4 +202,13 @@ export async function absen(fd: FormData) {
   if (ins.length) redirect("/presensi?ok=1");
   const ex = await sql("SELECT 1 FROM sesi s JOIN kelas_siswa ks ON ks.kelas_id = s.kelas_id AND ks.user_id = $2 WHERE s.open AND s.code = $1", [code, u.id]);
   redirect(ex.length ? "/presensi?dup=1" : "/presensi?err=1");
+}
+
+/* ---------- berkas (admin) ---------- */
+export async function pindahBerkas() {
+  await requireUser(["admin"], "/admin/berkas");
+  let n = -1;
+  try { n = await moveToObjectStorage(10); } catch { n = -1; }
+  revalidatePath("/admin/berkas");
+  redirect(n < 0 ? "/admin/berkas?e=1" : `/admin/berkas?pindah=${n}`);
 }

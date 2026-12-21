@@ -1,5 +1,6 @@
 import { getUser } from "@/lib/auth";
 import { isUuid, sql } from "@/lib/db";
+import { readFile } from "@/lib/storage";
 
 export async function GET(_: Request, { params }: { params: Promise<{ name: string }> }) {
   const u = await getUser();
@@ -15,9 +16,9 @@ export async function GET(_: Request, { params }: { params: Promise<{ name: stri
      JOIN kelas k ON k.id = x.kelas_id LIMIT 1`, [fid, u.id]);
   const allowed = !!a && (u.role === "admin" || a.teacher_id === u.id || (a.owner ? a.owner === u.id : a.member));
   if (!allowed) return new Response("Tidak ditemukan", { status: 404 });
-  const [f] = await sql<{ name: string; b: string }>("SELECT name, encode(data, 'base64') AS b FROM berkas WHERE id = $1", [fid]);
+  const f = await readFile(fid);
   if (!f) return new Response("Tidak ditemukan", { status: 404 });
-  return new Response(Buffer.from(f.b, "base64"), {
+  return new Response(f.body, {
     headers: { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${f.name.replace(/[^\w.\- ]+/g, "_")}"`, "X-Content-Type-Options": "nosniff" },
   });
 }

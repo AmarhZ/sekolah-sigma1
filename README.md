@@ -7,6 +7,8 @@ Next.js 15 (App Router) + TypeScript.
 
 Aset ilustrasi ada di `public/` (hero-sekolah.svg, peta-sekolah.svg): ganti dengan foto dan peta asli. Isi `[isi ...]` di setiap halaman dan `lib/data.ts` dengan data asli sekolah. Arah desain ada di DESIGN.md.
 
+Panduan deploy lengkap ke Vercel dan Neon ada di `DEPLOY.md`.
+
 ## Portal: berita CMS, kelas, presensi, rekap, admin
 
 Data disimpan di **Neon Postgres**. Berkas unggahan (maks. 4 MB) juga disimpan di database, jadi aplikasi bisa dihosting di Vercel atau layanan serverless lain.
