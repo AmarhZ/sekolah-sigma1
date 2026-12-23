@@ -55,13 +55,14 @@ async function seed() {
 }
 async function init() {
   const [r] = await q<{ t: string | null; s: number }>(
-    "SELECT to_regclass('public.users')::text AS t, (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'berkas' AND column_name = 'storage')::int AS s");
+    "SELECT to_regclass('public.users')::text AS t, (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'berkas' AND column_name = 'owner')::int AS s");
   if (!r?.t) for (const s of DDL) await q(s);
   else if (!r.s) {
     // migrasi dari versi lama: berkas boleh disimpan di penyimpanan objek
     await q("ALTER TABLE berkas ALTER COLUMN data DROP NOT NULL");
     await q("ALTER TABLE berkas ADD COLUMN IF NOT EXISTS storage text NOT NULL DEFAULT 'db'");
     await q("ALTER TABLE berkas ADD COLUMN IF NOT EXISTS size int");
+    await q("ALTER TABLE berkas ADD COLUMN IF NOT EXISTS owner uuid");
     await q("UPDATE berkas SET size = octet_length(data) WHERE size IS NULL");
   }
   const [c] = await q<{ n: number }>("SELECT count(*)::int AS n FROM users");

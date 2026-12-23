@@ -4,6 +4,8 @@ import PageHead from "@/components/PageHead";
 import { requireUser } from "@/lib/auth";
 import { load } from "@/lib/db";
 import { fmtDate } from "@/lib/format";
+import FileField from "@/components/FileField";
+import { uploadInfo } from "@/lib/storage";
 import { hapusItemKelas, tambahMateri, tambahTugas } from "@/app/actions";
 
 export default async function KelasDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -12,6 +14,7 @@ export default async function KelasDetail({ params }: { params: Promise<{ id: st
   const d = (await load());
   const k = d.kelas.find((x) => x.id === id);
   if (!k) notFound();
+  const up = uploadInfo();
   const manage = u.role === "admin" || k.teacherId === u.id;
   if (!manage && !k.studentIds.includes(u.id)) notFound();
   const materi = d.materi.filter((m) => m.kelasId === id).sort((a, b) => b.at.localeCompare(a.at));
@@ -40,7 +43,7 @@ export default async function KelasDetail({ params }: { params: Promise<{ id: st
                 <input type="hidden" name="kelasId" value={id} />
                 <label htmlFor="mt">Judul</label><input id="mt" name="title" required maxLength={160} />
                 <label htmlFor="mb">Isi atau penjelasan</label><textarea id="mb" name="body" />
-                <label htmlFor="mf">Berkas (maks. 10 MB)</label><input id="mf" name="berkas" type="file" />
+                <label htmlFor="mf">Berkas (maks. {up.maxMb} MB)</label><FileField id="mf" direct={up.direct} maxMb={up.maxMb} />
                 <button className="btn">Unggah materi</button>
               </form>
             </details>
@@ -68,7 +71,7 @@ export default async function KelasDetail({ params }: { params: Promise<{ id: st
                 <label htmlFor="tk">Jenis</label><select id="tk" name="kind"><option>Tugas</option><option>Proyek</option><option>Kuis</option></select>
                 <label htmlFor="td">Tenggat</label><input id="td" name="due" type="date" required />
                 <label htmlFor="tb">Petunjuk</label><textarea id="tb" name="body" />
-                <label htmlFor="tf">Lampiran (opsional)</label><input id="tf" name="berkas" type="file" />
+                <label htmlFor="tf">Lampiran (opsional, maks. {up.maxMb} MB)</label><FileField id="tf" direct={up.direct} maxMb={up.maxMb} />
                 <button className="btn">Terbitkan</button>
               </form>
             </details>

@@ -5,11 +5,11 @@ import { revalidatePath } from "next/cache";
 import { STATUSES, Status, User, hashPassword, id, isUuid, sql, verifyPassword } from "@/lib/db";
 import { endSession, requireUser, startSession } from "@/lib/auth";
 import { slugify, today } from "@/lib/format";
-import { moveToObjectStorage, putFile, removeUnused } from "@/lib/storage";
+import { SERVER_MAX_BYTES, claimUpload, moveToObjectStorage, putFile, removeUnused } from "@/lib/storage";
 
 const s = (fd: FormData, k: string, max = 2000) => String(fd.get(k) ?? "").trim().slice(0, max);
 const uid = (fd: FormData, k: string) => { const v = s(fd, k, 40); if (!isUuid(v)) throw new Error("ID tidak valid"); return v; };
-const MAX_FILE = 4 * 1024 * 1024;
+const MAX_FILE = SERVER_MAX_BYTES;
 
 async function saveFile(f: FormDataEntryValue | null): Promise<{ file: string | null; fileName: string | null }> {
   if (!(f instanceof File) || f.size === 0) return { file: null, fileName: null };
@@ -19,6 +19,11 @@ async function saveFile(f: FormDataEntryValue | null): Promise<{ file: string | 
   return { file: fid, fileName: f.name.slice(0, 120) };
 }
 const gcFiles = removeUnused;
+/** Berkas dari unggahan langsung (berkasId) atau, bila tidak aktif, dari kiriman formulir biasa. */
+async function takeFile(fd: FormData, owner: string): Promise<{ file: string | null; fileName: string | null }> {
+  const pre = s(fd, "berkasId", 40);
+  return pre ? claimUpload(pre, owner) : saveFile(fd.get("berkas"));
+}
 async function owned(u: User, kelasId: string) {
   const r = await sql("SELECT id FROM kelas WHERE id = $1 AND ($2::boolean OR teacher_id = $3)", [kelasId, u.role === "admin", u.id]);
   if (!r.length) throw new Error("Tidak berwenang");
@@ -118,7 +123,7 @@ export async function tambahMateri(fd: FormData) {
   const u = await requireUser(["guru", "admin"]);
   const kid = uid(fd, "kelasId");
   await owned(u, kid);
-  const f = await saveFile(fd.get("berkas"));
+  const f = await takeFile(fd, u.id);
   await sql("INSERT INTO materi(id,kelas_id,title,body,file_id,file_name,at) VALUES($1,$2,$3,$4,$5,$6,$7)", [id(), kid, s(fd, "title", 160) || "Materi", s(fd, "body", 8000), f.file, f.fileName, new Date().toISOString()]);
   revalidatePath(`/kelas/${kid}`);
 }
@@ -126,7 +131,7 @@ export async function tambahTugas(fd: FormData) {
   const u = await requireUser(["guru", "admin"]);
   const kid = uid(fd, "kelasId");
   await owned(u, kid);
-  const f = await saveFile(fd.get("berkas"));
+  const f = await takeFile(fd, u.id);
   await sql("INSERT INTO tugas(id,kelas_id,title,body,kind,due,file_id,file_name,at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", [id(), kid, s(fd, "title", 160) || "Tugas", s(fd, "body", 8000), s(fd, "kind", 20) || "Tugas", s(fd, "due", 10) || today(), f.file, f.fileName, new Date().toISOString()]);
   revalidatePath(`/kelas/${kid}`);
 }
@@ -143,7 +148,7 @@ export async function kumpulkan(fd: FormData) {
   const tid = uid(fd, "tugasId");
   const [t] = await sql<{ kelas_id: string }>("SELECT t.kelas_id FROM tugas t JOIN kelas_siswa ks ON ks.kelas_id = t.kelas_id AND ks.user_id = $2 WHERE t.id = $1", [tid, u.id]);
   if (!t) throw new Error("Tidak berwenang");
-  const f = await saveFile(fd.get("berkas"));
+  const f = await takeFile(fd, u.id);
   await sql(`INSERT INTO kumpul(id,tugas_id,student_id,text,file_id,file_name,at) VALUES($1,$2,$3,$4,$5,$6,$7)
     ON CONFLICT (tugas_id, student_id) DO UPDATE SET text = EXCLUDED.text, at = EXCLUDED.at,
       file_id = COALESCE(EXCLUDED.file_id, kumpul.file_id), file_name = COALESCE(EXCLUDED.file_name, kumpul.file_name), score = NULL, feedback = NULL`,

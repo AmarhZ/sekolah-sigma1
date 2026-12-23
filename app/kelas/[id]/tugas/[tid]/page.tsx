@@ -4,6 +4,8 @@ import PageHead from "@/components/PageHead";
 import { requireUser } from "@/lib/auth";
 import { load } from "@/lib/db";
 import { fmtDate } from "@/lib/format";
+import FileField from "@/components/FileField";
+import { uploadInfo } from "@/lib/storage";
 import { kumpulkan, nilai } from "@/app/actions";
 
 export default async function TugasDetail({ params, searchParams }: { params: Promise<{ id: string; tid: string }>; searchParams: Promise<{ ok?: string }> }) {
@@ -14,6 +16,7 @@ export default async function TugasDetail({ params, searchParams }: { params: Pr
   const k = d.kelas.find((x) => x.id === id);
   const t = d.tugas.find((x) => x.id === tid && x.kelasId === id);
   if (!k || !t) notFound();
+  const up = uploadInfo();
   const manage = u.role === "admin" || k.teacherId === u.id;
   if (!manage && !k.studentIds.includes(u.id)) notFound();
   const subs = d.kumpul.filter((x) => x.tugasId === tid);
@@ -36,7 +39,7 @@ export default async function TugasDetail({ params, searchParams }: { params: Pr
               {mine?.feedback && <p>Catatan guru: {mine.feedback}</p>}
               <input type="hidden" name="tugasId" value={tid} />
               <label htmlFor="x">Jawaban atau penjelasan</label><textarea id="x" name="text" defaultValue={mine?.text} />
-              <label htmlFor="f">Berkas {mine?.fileName ? `(sekarang: ${mine.fileName})` : ""}</label><input id="f" name="berkas" type="file" />
+              <label htmlFor="f">Berkas (maks. {up.maxMb} MB){mine?.fileName ? ` (sekarang: ${mine.fileName})` : ""}</label><FileField id="f" direct={up.direct} maxMb={up.maxMb} />
               <button className="btn">{mine ? "Perbarui pengumpulan" : "Kumpulkan"}</button>
             </form>
           )}

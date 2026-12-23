@@ -7,7 +7,7 @@ Waktu yang dibutuhkan sekitar 30 menit. Semua langkah di bawah memakai dashboard
 - **Paket Vercel.** Paket gratis (Hobby) dibatasi untuk pemakaian pribadi non-komersial. Sekolah swasta atau yang memungut biaya bisa dianggap komersial. Kalau ragu, tanyakan ke dukungan Vercel atau pakai paket Pro. Alternatifnya, jalankan di server Node sendiri (bagian 7).
 - **Paket Neon gratis** (per proyek, angka saat panduan ini ditulis, cek neon.com/pricing): 100 CU-jam komputasi per bulan, penyimpanan 1 GB, komputasi tidur setelah 5 menit tanpa aktivitas. Permintaan pertama setelah sepi bisa terasa lebih lambat.
 - **Berkas unggahan** secara bawaan disimpan di database, jadi ikut memakai kuota 1 GB Neon (dengan batas 4 MB per berkas, sekitar 250 berkas penuh sudah memakan 1 GB). Disarankan memakai penyimpanan objek (bagian 3b) supaya kuota database tidak cepat habis.
-- **Batas ukuran kiriman di Vercel** adalah 4,5 MB per permintaan, jadi batas unggah 4 MB di aplikasi ini sudah pas. Jangan dinaikkan tanpa mengubah pengaturan Vercel.
+- **Batas ukuran unggahan.** Vercel membatasi kiriman lewat server sekitar 4,5 MB, jadi tanpa R2 batas di aplikasi ini 4 MB. Dengan R2 aktif (bagian 3b), berkas dikirim langsung dari browser ke bucket sehingga batasnya 25 MB (ubah dengan `MAX_UPLOAD_MB`).
 
 ## 1. Siapkan kode di GitHub
 
@@ -61,14 +61,30 @@ Dengan variabel `S3_*` terisi, berkas baru disimpan di penyimpanan objek yang ko
 | `S3_SECRET_ACCESS_KEY` | Secret Access Key |
 | `S3_REGION` | kosongkan untuk R2 (bawaan `auto`). Untuk AWS S3 isi region, misalnya `ap-southeast-1` |
 
-5. Masuk sebagai admin, buka **Admin, Berkas**. Status harus **Aktif**. Unggah satu materi berkas dari akun guru, lalu cek: jumlah "Penyimpanan objek" bertambah dan objeknya muncul di bucket.
-6. **Memindahkan berkas lama:** kalau sebelumnya sudah ada berkas di database, tekan **Pindahkan 10 berkas** berulang kali sampai jumlah di database menjadi 0. Ruang di Neon dipakai ulang oleh Postgres, tetapi angka penyimpanan di Neon Console bisa tidak langsung turun.
+5. **Atur CORS bucket** (wajib untuk unggahan langsung dari browser). Di bucket, buka **Settings, CORS Policy, Add CORS policy**, tab **JSON**, lalu isi dengan alamat situs Anda:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://alamat-situs-anda"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["Content-Type"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+   Isi `AllowedOrigins` dengan alamat persis seperti di peramban, tanpa garis miring di akhir. Jika situs punya lebih dari satu alamat (misalnya alamat `vercel.app` dan domain sendiri), tambahkan keduanya. Untuk uji di komputer sendiri tambahkan `"http://localhost:3000"`.
+6. Masuk sebagai admin, buka **Admin, Berkas**. Status harus **Aktif**. Dari akun guru, unggah satu materi dengan berkas. Bilah kemajuan akan muncul, lalu jumlah "Penyimpanan objek" bertambah dan objek (berjudul UUID) muncul di bucket.
+7. **Memindahkan berkas lama:** kalau sebelumnya sudah ada berkas di database, tekan **Pindahkan 10 berkas** berulang kali sampai jumlah di database menjadi 0. Ruang di Neon dipakai ulang oleh Postgres, tetapi angka penyimpanan di Neon Console bisa tidak langsung turun.
+
+Cara kerja unggahan langsung: browser meminta alamat unggah sementara (berlaku 15 menit) ke aplikasi, mengirim berkas ke bucket dengan alamat itu, lalu formulir hanya membawa kode berkas. Saat formulir dikirim, aplikasi memastikan berkas itu milik pengguna yang sama, belum dipakai di tempat lain, benar-benar sudah terunggah, dan ukurannya tidak melebihi batas. Satu pengguna dibatasi 30 unggahan per jam. Berkas yang tidak pernah dipakai dibersihkan setelah 1 jam.
 
 Catatan:
 - Unduhan tetap lewat aplikasi, jadi hak akses (guru, anggota kelas, pemilik jawaban) tetap diperiksa. Jangan membuat bucket publik.
-- Batas unggah tetap 4 MB karena berkas melewati server Vercel. Untuk berkas yang lebih besar diperlukan unggahan langsung dari browser ke bucket, yang belum ada di versi ini.
+- Jika variabel `S3_*` dikosongkan, aplikasi kembali ke unggahan biasa lewat server (4 MB, disimpan di database).
 - `pg_dump` hanya mencadangkan database. Berkas di bucket perlu disalin terpisah (misalnya dengan `rclone sync` ke tempat lain secara berkala).
-- Menghapus materi, tugas, atau jawaban juga menghapus berkasnya dari bucket. Berkas yang baru diunggah ditahan 10 menit dulu sebelum bisa dibersihkan.
+- Menghapus materi, tugas, atau jawaban juga menghapus berkasnya dari bucket.
 
 ## 4. Kunjungan pertama dan pengamanan akun
 
@@ -118,5 +134,6 @@ Saat halaman pertama dibuka, aplikasi membuat tabel dan akun contoh (`admin`, `g
 | Setelah isi `SEED_PASSWORD`, akun tetap tidak bisa masuk | Tabel mungkin sudah terbentuk dengan sandi lain. Reset sandi dari Admin, atau hapus tabel lewat SQL Editor di Neon lalu buka situs lagi. |
 | Kode QR menunjuk alamat salah | `NEXT_PUBLIC_SITE_URL` salah atau belum Redeploy. |
 | Permintaan pertama lambat | Komputasi Neon tidur setelah 5 menit sepi dan perlu bangun. Wajar di paket gratis. |
+| "Tidak bisa terhubung ke penyimpanan" saat unggah | Kebijakan CORS bucket belum diatur atau `AllowedOrigins` tidak sama persis dengan alamat situs (bagian 3b, langkah 5). |
 | Unggah berkas gagal | Berkas lebih dari 4 MB, atau variabel `S3_*` salah. Pesan "Penyimpanan objek menolak unggahan (kode 403)" berarti kunci atau izin token salah, kode 404 berarti nama bucket atau endpoint salah. |
 | Login berulang kali kembali ke halaman masuk di HTTP | Kuki sesi hanya dikirim lewat HTTPS di production. Pakai HTTPS. |

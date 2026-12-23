@@ -187,3 +187,9 @@ details summary{cursor:pointer;font-weight:600;color:var(--navy)}details[open] s
 .quote{align-items:center}.quote-text{font-size:1.65rem;line-height:1.4;color:var(--navy);font-weight:600;max-width:none}
 .quote .ph{border-radius:50%}
 @media(max-width:960px){.hero-full{height:auto;min-height:560px}.hero-inner{padding:72px 0 88px}.actionbar{grid-template-columns:1fr}.news-sq{grid-column:span 6!important}}
+/* unggah berkas */
+.filefield{position:relative;margin-bottom:18px}.filefield input[type=file]{margin-bottom:6px}
+.guard{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;margin:0;padding:0;border:0}
+.ff-status{font-size:.9rem;color:var(--grey);min-height:1.2em}
+.ff-bar{display:inline-block;width:120px;height:8px;background:var(--tint);border-radius:4px;overflow:hidden;margin-right:10px;vertical-align:middle}.ff-bar i{display:block;height:100%;background:var(--blue);transition:width .15s}
+.ff-ok{color:#1a6b3a}.ff-err{color:#a02a1f}

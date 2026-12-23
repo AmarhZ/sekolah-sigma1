@@ -1,5 +1,5 @@
 import { AwsClient } from "aws4fetch";
-import { sql } from "./db";
+import { id, isUuid, sql } from "./db";
 
 /**
  * Penyimpanan berkas unggahan.
@@ -26,7 +26,7 @@ export const objectStorageReady = () => cfg() !== null;
 const objUrl = (c: Cfg, key: string) => `${c.endpoint}/${c.bucket}/${key}`;
 
 /** Tanda tangani permintaan dengan aws4fetch, lalu kirim dengan fetch biasa (cache dimatikan) agar Content-Length terkirim. */
-async function s3(c: Cfg, key: string, method: "PUT" | "GET" | "DELETE", body?: Uint8Array) {
+async function s3(c: Cfg, key: string, method: "PUT" | "GET" | "DELETE" | "HEAD", body?: Uint8Array) {
   const url = objUrl(c, key);
   const headers: Record<string, string> = body ? { "Content-Type": "application/octet-stream" } : {};
   const signed = await c.client.sign(url, { method, headers, body: body as BodyInit | undefined });
@@ -61,7 +61,7 @@ export async function readFile(fid: string): Promise<{ name: string; body: BodyI
 
 /** Hapus berkas yang tidak dirujuk lagi. Berkas yang baru diunggah (masa tenggang) dibiarkan. */
 export async function removeUnused(): Promise<number> {
-  const grace = Number(process.env.FILE_GRACE_MS ?? 6e5);
+  const grace = Number(process.env.FILE_GRACE_MS ?? 36e5);
   const gone = await sql<{ id: string; storage: string }>(
     `DELETE FROM berkas WHERE at < $1 AND id NOT IN (
        SELECT file_id FROM materi WHERE file_id IS NOT NULL UNION SELECT file_id FROM tugas WHERE file_id IS NOT NULL UNION SELECT file_id FROM kumpul WHERE file_id IS NOT NULL)
@@ -89,4 +89,46 @@ export async function moveToObjectStorage(limit = 10): Promise<number> {
 export async function storageStats() {
   return sql<{ storage: string; n: number; bytes: number }>(
     "SELECT storage, count(*)::int AS n, coalesce(sum(coalesce(size, octet_length(data))), 0)::float8 AS bytes FROM berkas GROUP BY storage");
+}
+
+/* ---------- unggahan langsung dari browser (hanya bila penyimpanan objek aktif) ---------- */
+export const SERVER_MAX_BYTES = 4 * 1024 * 1024; // batas unggahan lewat server (Vercel membatasi sekitar 4,5 MB)
+const MB = 1024 * 1024;
+export const maxUploadBytes = () => (Number(process.env.MAX_UPLOAD_MB) || 25) * MB;
+export function uploadInfo() {
+  return cfg() ? { direct: true, maxMb: Math.round(maxUploadBytes() / MB) } : { direct: false, maxMb: SERVER_MAX_BYTES / MB };
+}
+
+/** Siapkan URL unggahan sementara (15 menit) untuk satu berkas. Baris `berkas` dibuat dulu dengan pemilik, lalu "diklaim" saat formulir dikirim. */
+export async function presignUpload(owner: string, name: string, size: number) {
+  const c = cfg();
+  if (!c) throw new Error("Unggahan langsung tidak aktif");
+  if (!Number.isFinite(size) || size <= 0 || size > maxUploadBytes()) throw new Error(`Ukuran berkas harus di antara 1 byte dan ${Math.round(maxUploadBytes() / MB)} MB`);
+  const [n] = await sql<{ n: number }>("SELECT count(*)::int AS n FROM berkas WHERE owner = $1 AND at > $2", [owner, new Date(Date.now() - 36e5).toISOString()]);
+  if (n.n >= 30) throw new Error("Terlalu banyak unggahan dalam satu jam. Coba lagi nanti.");
+  const fid = id();
+  await sql("INSERT INTO berkas(id,name,data,at,storage,size,owner) VALUES($1,$2,NULL,$3,'s3',$4,$5)", [fid, name.slice(0, 120) || "berkas", new Date().toISOString(), size, owner]);
+  const url = new URL(objUrl(c, fid));
+  url.searchParams.set("X-Amz-Expires", "900");
+  const signed = await c.client.sign(url.toString(), { method: "PUT", aws: { signQuery: true } });
+  return { id: fid, url: signed.url };
+}
+
+/** Pastikan berkas milik pengguna ini, belum dipakai, sudah terunggah, dan ukurannya wajar. */
+export async function claimUpload(fid: string, owner: string): Promise<{ file: string; fileName: string }> {
+  const c = cfg();
+  if (!c || !isUuid(fid)) throw new Error("Berkas tidak valid");
+  const [row] = await sql<{ name: string; owner: string | null; used: boolean }>(
+    `SELECT name, owner, (EXISTS(SELECT 1 FROM materi WHERE file_id = $1) OR EXISTS(SELECT 1 FROM tugas WHERE file_id = $1) OR EXISTS(SELECT 1 FROM kumpul WHERE file_id = $1)) AS used
+     FROM berkas WHERE id = $1 AND storage = 's3'`, [fid]);
+  if (!row || row.owner !== owner || row.used) throw new Error("Berkas tidak valid");
+  const head = await s3(c, fid, "HEAD");
+  if (!head.ok) throw new Error("Berkas belum selesai diunggah");
+  const len = Number(head.headers.get("content-length"));
+  if (!(len > 0) || len > maxUploadBytes()) {
+    await Promise.allSettled([s3(c, fid, "DELETE"), sql("DELETE FROM berkas WHERE id = $1", [fid])]);
+    throw new Error("Ukuran berkas melebihi batas");
+  }
+  await sql("UPDATE berkas SET size = $2 WHERE id = $1", [fid, len]);
+  return { file: fid, fileName: row.name };
 }
